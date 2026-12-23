@@ -164,15 +164,20 @@ export class Signal {
 
   /**
    * Run every effect subscriber of this node with its current value, in
-   * parallel, resolving once they've all settled.
-   * @returns {Promise<void>}
+   * parallel.
+   * @returns {any[]} One result (or promise) per subscriber, for the caller to settle
    */
   _fireEffects() {
     const effectPromises = [];
     this.#effects.forEach((effectFn) => {
-      effectPromises.push(effectFn(this.#value));
+      // A subscriber that throws must not keep the ones after it from running.
+      try {
+        effectPromises.push(effectFn(this.#value));
+      } catch (error) {
+        effectPromises.push(Promise.reject(error));
+      }
     });
-    return Promise.all(effectPromises);
+    return effectPromises;
   }
 
   /**
@@ -236,16 +241,20 @@ export class Signal {
   /**
    * Set up automatic dependency tracking for the current context
    * @param {(signal: Signal<any>) => void} trackFn
+   * @returns {((signal: Signal<any>) => void) | null} The tracker it replaces
    */
   static setTracker(trackFn) {
+    const previous = Signal.#trackSignalAccess;
     Signal.#trackSignalAccess = trackFn;
+    return previous;
   }
 
   /**
    * Clear the current dependency tracker
+   * @param {((signal: Signal<any>) => void) | null} [previous] - Tracker to restore
    */
-  static clearTracker() {
-    Signal.#trackSignalAccess = null;
+  static clearTracker(previous = null) {
+    Signal.#trackSignalAccess = previous;
   }
 
   /**
@@ -401,7 +410,8 @@ export class Computed extends Signal {
    */
   async recompute() {
     if (this.#computePromise) {
-      await this.#computePromise;
+      // A failed run is reported to its own caller; this run still happens.
+      await this.#computePromise.catch(() => {});
     }
     const run = this.#recomputeOnce();
     this.#computePromise = run;
@@ -623,6 +633,11 @@ export function runBatched(fn, leave) {
  *   3. Once nothing is left dirty, fires every changed node's effect
  *      subscribers exactly once, in parallel -- after the whole graph has
  *      settled, never mid-wave.
+ *
+ * A compute function or effect that throws does not stop the wave: the other
+ * computeds still recompute, every effect still runs, and the returned promise
+ * rejects afterwards.
+ *
  * Exported (not just module-internal) so `SignalScope#batch()` in
  * scope.mjs can drive its own flush through the exact same algorithm
  * instead of duplicating it.
@@ -639,6 +654,9 @@ export async function runPropagationWave(rootNodes) {
     node._forEachComputedDep((dependent) => dirty.add(dependent));
   };
   for (const node of rootNodes) markDependentsDirty(node);
+
+  /** @type {any[]} */
+  const errors = [];
 
   while (dirty.size > 0) {
     // The wave-front: every currently-dirty Computed none of whose own
@@ -659,16 +677,29 @@ export async function runPropagationWave(rootNodes) {
 
     await Promise.all(
       ready.map(async (computed) => {
-        const didChange = await computed.recompute();
-        if (didChange) {
-          changed.add(computed);
-          markDependentsDirty(computed);
+        try {
+          const didChange = await computed.recompute();
+          if (didChange) {
+            changed.add(computed);
+            markDependentsDirty(computed);
+          }
+        } catch (error) {
+          errors.push(error);
         }
       })
     );
   }
 
-  await Promise.all(Array.from(changed, (node) => node._fireEffects()));
+  const results = await Promise.allSettled(
+    Array.from(changed).flatMap((node) => node._fireEffects())
+  );
+  for (const result of results) {
+    if (result.status === "rejected") errors.push(result.reason);
+  }
+  if (errors.length === 1) throw errors[0];
+  if (errors.length) {
+    throw new AggregateError(errors, "signalle: several computed or effect functions threw");
+  }
 }
 
 /**
@@ -706,8 +737,8 @@ export const effect = (signal, fn) => signal.subscribe(fn);
  * (backed by that scope's own, independent `trackSignalAccess` field), so
  * that two scopes' auto-tracking effects never share or clobber each
  * other's tracker state.
- * @param {(trackFn: (signal: Signal<any>) => void) => void} setTracker
- * @param {() => void} clearTracker
+ * @param {(trackFn: (signal: Signal<any>) => void) => any} setTracker - Returns the tracker it replaces
+ * @param {(previous: any) => void} clearTracker - Restores that tracker
  * @returns {(fn: () => void) => () => void}
  */
 export function createEffectWithTracker(setTracker, clearTracker) {
@@ -716,6 +747,7 @@ export function createEffectWithTracker(setTracker, clearTracker) {
     let allUnsubscribes = [];
     let isRunning = false;
     let pending = false;
+    let disposed = false;
 
     // Create a tracker function that will record signal access
     const trackSignal = (signal) => {
@@ -737,8 +769,8 @@ export function createEffectWithTracker(setTracker, clearTracker) {
 
     // The effect function that will run and track dependencies
     const runEffect = () => {
-      // Re-entry guard
-      if (isRunning) return;
+      // Re-entry guard. A re-run queued before cleanup must not revive the effect.
+      if (isRunning || disposed) return;
       isRunning = true;
 
       // Unsubscribe from previous dependencies
@@ -748,19 +780,21 @@ export function createEffectWithTracker(setTracker, clearTracker) {
       // Clear previous dependencies
       trackedSignals.clear();
 
-      // Set up tracking
-      setTracker(trackSignal);
+      // Set up tracking, remembering an enclosing effect's tracker
+      const previousTracker = setTracker(trackSignal);
 
       try {
         // Run the effect, tracking will happen automatically
         fn();
       } finally {
-        // Clean up tracking
-        clearTracker();
+        // Hand tracking back to the enclosing effect, if any
+        clearTracker(previousTracker);
 
         // Subscribe to all accessed signals (without immediate callback).
         // Use scheduleEffect so multiple dep changes coalesce into one re-run.
+        // Nothing to subscribe if the effect cleaned itself up while running.
         const unsubscribes = [];
+        if (disposed) trackedSignals.clear();
         trackedSignals.forEach(signal => {
           const unsubscribe = signal._addEffect(() => {
             scheduleEffect();
@@ -779,9 +813,9 @@ export function createEffectWithTracker(setTracker, clearTracker) {
 
     // Return function to clean up all subscriptions
     return () => {
+      disposed = true;
       allUnsubscribes.forEach(unsubscribe => unsubscribe());
       allUnsubscribes = [];
-      pending = false;
     };
   };
 }

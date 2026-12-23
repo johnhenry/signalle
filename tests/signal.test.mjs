@@ -576,3 +576,130 @@ test('ready also resolves for a sync computed', async () => {
   await c.ready;
   assert.equal(c.value, 9);
 });
+
+const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+test('createEffect: disposing with a re-run pending does not bring the effect back', async () => {
+  const a = signal(0);
+  let runs = 0;
+  const stop = createEffect(() => {
+    a.value;
+    runs++;
+  });
+  a.value = 1; // schedules a re-run
+  stop();
+  await tick();
+  assert.equal(runs, 1);
+  a.value = 2;
+  await tick();
+  assert.equal(runs, 1);
+});
+
+test('createEffect: an effect that stops itself while running stays stopped', async () => {
+  const a = signal(0);
+  let runs = 0;
+  const stop = createEffect(() => {
+    a.value;
+    runs++;
+    if (runs === 2) stop();
+  });
+  a.value = 1;
+  await tick();
+  a.value = 2;
+  await tick();
+  assert.equal(runs, 2);
+});
+
+test('createEffect: a nested createEffect does not stop the outer effect tracking', async () => {
+  const before = signal(0);
+  const inner = signal(0);
+  const after = signal(0);
+  let outerRuns = 0;
+  let stopInner;
+  const stopOuter = createEffect(() => {
+    outerRuns++;
+    before.value;
+    stopInner?.();
+    stopInner = createEffect(() => {
+      inner.value;
+    });
+    after.value;
+  });
+  after.value = 1;
+  await tick();
+  assert.equal(outerRuns, 2, 'a read after the nested effect is tracked');
+  inner.value = 1;
+  await tick();
+  assert.equal(outerRuns, 2, "the inner effect's reads are not the outer's");
+  stopOuter();
+  stopInner();
+});
+
+test('a throwing compute function does not stop the rest of the propagation', async () => {
+  const s = signal(1);
+  const bad = computed(s, (v) => {
+    if (v === 2) throw new Error('boom');
+    return v;
+  });
+  const good = computed(s, (v) => v * 10);
+  const seen = [];
+  effect(good, (v) => seen.push(`good=${v}`));
+  effect(s, (v) => seen.push(`s=${v}`));
+  seen.length = 0;
+
+  await assert.rejects(batch(() => { s.value = 2; }), /boom/);
+  assert.deepEqual(seen.sort(), ['good=20', 's=2']);
+  assert.equal(bad.value, 1, 'the failed computed keeps its last value');
+
+  await batch(() => { s.value = 3; });
+  assert.equal(bad.value, 3, 'and recovers on the next change');
+});
+
+test('a throwing effect does not stop other effects, including on the same signal', async () => {
+  const s = signal(0);
+  const other = signal(0);
+  const seen = [];
+  effect(s, (v) => {
+    if (v) throw new Error('boom');
+  });
+  effect(s, (v) => seen.push(`s=${v}`));
+  effect(other, (v) => seen.push(`other=${v}`));
+  seen.length = 0;
+
+  await assert.rejects(
+    batch(() => {
+      s.value = 1;
+      other.value = 1;
+    }),
+    /boom/
+  );
+  assert.deepEqual(seen.sort(), ['other=1', 's=1']);
+});
+
+test('several errors in one wave are reported together', async () => {
+  const s = signal(0);
+  effect(s, (v) => { if (v) throw new Error('first'); });
+  effect(s, async (v) => { if (v) throw new Error('second'); });
+
+  await assert.rejects(batch(() => { s.value = 1; }), (error) => {
+    assert.ok(error instanceof AggregateError);
+    assert.deepEqual(error.errors.map((e) => e.message), ['first', 'second']);
+    return true;
+  });
+});
+
+test('a change made while a failing async compute is in flight is still computed', async () => {
+  const s = signal(1);
+  const c = computed(s, async (v) => {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    if (v === 2) throw new Error('boom');
+    return v;
+  });
+  await c.ready;
+
+  const first = batch(() => { s.value = 2; });
+  const second = batch(() => { s.value = 3; });
+  await assert.rejects(first, /boom/);
+  await second;
+  assert.equal(c.value, 3);
+});

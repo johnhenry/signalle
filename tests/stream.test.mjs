@@ -112,3 +112,15 @@ test('toReadableStream: chunks are Uint8Array, and decode to the same SSE text a
 
   reader.cancel();
 });
+
+test('toReadableStream: every line of a multi-line value gets its own data: field', async () => {
+  for (const newline of ['\n', '\r\n', '\r']) {
+    const reader = toReadableStream(signal(`a${newline}b`), {
+      transform: (v) => v,
+      event: 'update',
+    }).getReader();
+    const { value } = await reader.read();
+    assert.equal(new TextDecoder().decode(value), 'event: update\ndata: a\ndata: b\n\n');
+    await reader.cancel();
+  }
+});

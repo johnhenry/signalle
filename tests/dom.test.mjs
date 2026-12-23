@@ -3,10 +3,7 @@ import assert from 'node:assert/strict';
 import { signal } from '../src/signal.mjs';
 import { JSDOM } from 'jsdom';
 
-// Skip tests if jsdom isn't available
-const maybeTest = process.env.CI ? test.skip : test;
-
-maybeTest('DOM bindings test', async (t) => {
+test('DOM bindings test', async (t) => {
   // Skip test if running on a CI environment without browser APIs
   try {
     if (!JSDOM) {
@@ -64,7 +61,7 @@ maybeTest('DOM bindings test', async (t) => {
   delete global.Event;
 });
 
-maybeTest('bindList (keyed updates, foreign children)', async (t) => {
+test('bindList (keyed updates, foreign children)', async (t) => {
   const dom = new JSDOM('<!DOCTYPE html><body></body>');
   const doc = dom.window.document;
   const { bindList } = await import('../src/dom.mjs');
@@ -293,5 +290,51 @@ maybeTest('bindList (keyed updates, foreign children)', async (t) => {
 
   await t.test('render is required', () => {
     assert.throws(() => bindList(container(), signal([]), {}), TypeError);
+  });
+});
+
+test('bind, bindAll and computedBind keep existing content and set booleans as booleans', async (t) => {
+  const dom = new JSDOM(`<!DOCTYPE html><body>
+    <input id="name" value="keep me"><h1 id="title">Server rendered</h1>
+    <input id="box" type="checkbox" checked></body>`);
+  const doc = dom.window.document;
+  const { bind, bindAll, computedBind } = await import('../src/dom.mjs');
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+  await t.test('binding does not clear the element', async () => {
+    const name = bind(doc.getElementById('name'), { property: 'value' });
+    const { title } = bindAll({ title: { element: doc.getElementById('title') } });
+    await tick();
+    assert.equal(doc.getElementById('name').value, 'keep me');
+    assert.equal(doc.getElementById('title').textContent, 'Server rendered');
+    assert.equal(name.value, undefined);
+
+    // Later writes render as before, including back to undefined.
+    title.value = 'Hello';
+    assert.equal(doc.getElementById('title').textContent, 'Hello');
+    title.value = undefined;
+    assert.equal(doc.getElementById('title').textContent, '');
+  });
+
+  await t.test('false unchecks a checkbox', async () => {
+    const box = doc.getElementById('box');
+    const checked = bind(box, { property: 'checked', events: ['change'], twoWay: true });
+    assert.equal(box.checked, true, 'binding leaves the initial state');
+    checked.value = false;
+    assert.equal(box.checked, false);
+    checked.value = true;
+    assert.equal(box.checked, true);
+    box.checked = false;
+    box.dispatchEvent(new dom.window.Event('change'));
+    await tick();
+    assert.equal(checked.value, false);
+    assert.equal(box.checked, false, 'a two-way change is not reverted');
+  });
+
+  await t.test('computedBind sets a boolean property', async () => {
+    const box = doc.createElement('input');
+    box.type = 'checkbox';
+    computedBind(box, signal(0), (v) => v > 0, { property: 'checked' });
+    assert.equal(box.checked, false);
   });
 });
