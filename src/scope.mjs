@@ -89,8 +89,12 @@ export class SignalScope {
    */
   createEffect(fn) {
     const runTrackedEffect = createEffectWithTracker(
-      (trackFn) => { this.trackSignalAccess = trackFn; },
-      () => { this.trackSignalAccess = null; }
+      (trackFn) => {
+        const previous = this.trackSignalAccess;
+        this.trackSignalAccess = trackFn;
+        return previous;
+      },
+      (previous) => { this.trackSignalAccess = previous; }
     );
     const cleanup = runTrackedEffect(fn);
     this.#cleanups.add(cleanup);

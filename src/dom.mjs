@@ -1,7 +1,7 @@
 import { signal, computed, effect, untrack } from "./signal.mjs";
 
 /** @typedef {keyof HTMLElementEventMap} EventName */
-/** @typedef {keyof HTMLElement} ElementProperty */
+/** @typedef {keyof HTMLElement | (string & {})} ElementProperty */
 
 /** @type {{ property: ElementProperty, events: EventName[], render: (value: any) => string, twoWay: boolean }} */
 const defaultOptions = {
@@ -10,6 +10,19 @@ const defaultOptions = {
   render: (value) => value?.toString() ?? "",
   twoWay: false,
 };
+
+/**
+ * How a value is written to `element[property]`. With the default `render`, a
+ * boolean property (`checked`, `disabled`, ...) gets the value itself: the
+ * string "false" would be truthy.
+ * @param {{ [key: string]: any }} element
+ * @param {typeof defaultOptions} opts
+ * @returns {(value: any) => any}
+ */
+const propertyRenderer = (element, opts) =>
+  opts.render === defaultOptions.render && typeof element[opts.property] === "boolean"
+    ? (value) => value
+    : opts.render;
 
 /**
  * Create a signal bound to a DOM element
@@ -38,9 +51,11 @@ export const bind = (element, options = {}) => {
     }
   }
 
-  // Set up Signal -> DOM binding (one-way)
-  effect(boundSignal, async (value) => {
-    const rendered = opts.render(value);
+  // Set up Signal -> DOM binding (one-way). `_addEffect` rather than `effect`:
+  // the signal holds nothing yet, so rendering now would wipe the element.
+  const render = propertyRenderer(element, opts);
+  boundSignal._addEffect(async (value) => {
+    const rendered = render(value);
     element[opts.property] = rendered;
     // Allow time for DOM to update
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -76,8 +91,9 @@ export const computedBind = (element, deps, computeFn, options = {}) => {
   const opts = { ...defaultOptions, ...options };
   const computedSignal = computed(deps, computeFn);
 
+  const render = propertyRenderer(element, opts);
   effect(computedSignal, async (value) => {
-    const rendered = opts.render(value);
+    const rendered = render(value);
     element[opts.property] = rendered;
     // Allow time for DOM to update
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -122,7 +138,7 @@ export const bindAttribute = (
 /**
  * Bind a signal to a class name
  * @template T
- * @param {{ classList: { add: (name: string) => void, remove: (name: string) => void, has: (name: string) => boolean } }} element
+ * @param {{ classList: { add: (name: string) => void, remove: (name: string) => void } }} element
  * @param {string} className
  * @param {import('./signal.mjs').Signal<T>} signal
  * @returns {import('./signal.mjs').Signal<T>}

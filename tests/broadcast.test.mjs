@@ -116,23 +116,29 @@ test('createBroadcastSignal: unsubscribe stops future notifications', () => {
   sig.dispose();
 });
 
-test('createBroadcastSignal: two signals on the same channel name stay in sync', async () => {
+test('createBroadcastSignal: two signals on the same channel name stay in sync', async (t) => {
   const a = createBroadcastSignal('start', 'test-sync-channel');
   const b = createBroadcastSignal('start', 'test-sync-channel');
+  // Dispose even on failure: an open BroadcastChannel keeps the process alive.
+  t.after(() => {
+    a.dispose();
+    b.dispose();
+  });
 
   const bValues = [];
   b.subscribe((value) => bValues.push(value));
 
   a.value = 'updated-from-a';
 
-  // BroadcastChannel delivery is asynchronous even within a single process.
-  await new Promise((resolve) => setTimeout(resolve, 20));
+  // BroadcastChannel delivery is asynchronous even within a single process,
+  // and can take a while on a loaded machine.
+  const deadline = Date.now() + 5000;
+  while (b.value !== 'updated-from-a' && Date.now() < deadline) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
 
   assert.equal(b.value, 'updated-from-a', 'Peer signal should receive the broadcast update');
   assert.deepEqual(bValues, ['start', 'updated-from-a']);
-
-  a.dispose();
-  b.dispose();
 });
 
 test('createBroadcastSignal: signals on different channel names do not interfere', async () => {

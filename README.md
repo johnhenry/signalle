@@ -1,14 +1,12 @@
 # Signalle
 
-[![npm version](https://img.shields.io/npm/v/signalle.svg)](https://www.npmjs.com/package/signalle)
+[![npm version](https://img.shields.io/npm/v/@johnhenry/signalle.svg)](https://www.npmjs.com/package/@johnhenry/signalle)
 [![CI](https://github.com/johnhenry/signalle/actions/workflows/ci.yml/badge.svg)](https://github.com/johnhenry/signalle/actions/workflows/ci.yml)
-[![license](https://img.shields.io/npm/l/signalle.svg)](LICENSE)
+[![license](https://img.shields.io/npm/l/@johnhenry/signalle.svg)](LICENSE)
 
 Full documentation: [opensource.johnhenry.me/signalle](https://opensource.johnhenry.me/signalle/)
 
 A beautiful, modern JavaScript signals library with optional DOM integration. Signalle provides fine-grained reactivity with a simple, intuitive API inspired by the best features of existing signal implementations.
-
-> **Note:** Published on npm as unscoped `signalle` (not yet moved into the `@johnhenry` scope).
 
 ## Contents
 
@@ -106,6 +104,8 @@ console.log(fullName.value); // "John Doe" (the async update has not been applie
 effect(fullName, (name) => console.log(name)); // logs "Jane Doe" once it settles
 ```
 
+**Errors:** a compute function or effect that throws while a change is propagating does not stop the others. The other computeds still recompute, every effect still runs, and the failed computed keeps its last value. The error is raised afterwards: `await batch(...)` rejects with it (with an `AggregateError` if several threw), and after a plain `.value = ...` write it is an unhandled rejection, so catch errors inside functions that can fail.
+
 ### effect(signal, fn)
 
 Creates an effect that runs when a signal's value changes.
@@ -202,6 +202,8 @@ const themeToggle = signal(false);
 bindClass(document.body, 'dark-theme', themeToggle);
 ```
 
+`bind` (and `bindAll`) leaves the element as it is until the signal is first set: the returned signal starts as `undefined` and is not read from the element. With the default `render`, a boolean property such as `checked` or `disabled` receives the signal's value itself rather than a string, so `false` unchecks a checkbox. This applies to `computedBind` too.
+
 ### Available DOM Bindings
 
 - `bind(element, options)`: Basic element binding
@@ -273,7 +275,7 @@ Creates a Server-Sent Events Response from a signal. The stream pushes a new SSE
 
 **Options:**
 
-- `transform` (function) — Transform the value before sending (default: `JSON.stringify`)
+- `transform` (function) — Transform the value before sending (default: `JSON.stringify`). A result with several lines is sent as one `data:` field per line, which an SSE client joins with `\n`
 - `event` (string) — SSE event name
 - `sendInitial` (boolean) — Whether to send the signal's current value immediately (default: `true`)
 - `cors` (boolean or string origin) — Set CORS headers
@@ -317,7 +319,7 @@ Creates an isolated signal context, safe for multi-tenant / concurrent server us
 
 Signals, computeds, `effect()`, `batch()`, and `untrack()` created through a scope are fully isolated from every other scope — they hold their own independent state.
 
-The **top-level `createEffect`** imported from `signalle` is different: its automatic dependency tracking is implemented with a single tracker shared by the whole process (a module-static field). Because of that, **it will not auto-track signals created via `scope.signal()`/`scope.computed()`** — reading a scoped signal inside a plain, top-level `createEffect(...)` simply won't register a dependency. This is intentional (it's what prevents scopes from leaking into each other), but it means the top-level `createEffect` must never be used as your auto-tracking mechanism for scoped signals, and is unsafe as an isolation boundary between concurrent logical contexts (e.g. two concurrent server requests) in general.
+The **top-level `createEffect`** imported from `@johnhenry/signalle` is different: its automatic dependency tracking is implemented with a single tracker shared by the whole process (a module-static field). Because of that, **it will not auto-track signals created via `scope.signal()`/`scope.computed()`** — reading a scoped signal inside a plain, top-level `createEffect(...)` simply won't register a dependency. This is intentional (it's what prevents scopes from leaking into each other), but it means the top-level `createEffect` must never be used as your auto-tracking mechanism for scoped signals, and is unsafe as an isolation boundary between concurrent logical contexts (e.g. two concurrent server requests) in general.
 
 Use **`scope.createEffect(fn)`** instead whenever you need auto-tracking inside a scope. It has its own independent tracker state per scope, so multiple scopes' `createEffect` calls — even interleaved within the same event-loop tick — never corrupt each other's dependency tracking.
 
@@ -352,6 +354,14 @@ Creates a signal backed by a `BroadcastChannel`. Values are `structuredClone`d b
 - `channelName` (optional) — the `BroadcastChannel` name to synchronize on; defaults to `'default-signal'`
 
 Returns an object with `value` (get/set), `subscribe(fn)`, and `dispose()`.
+
+**A broadcast signal is not a `Signal`.** It has no `peek()` or `update()`, `computed()` throws when given one as a dependency, and `createEffect()` does not track it. `subscribe()` and [`toAsyncIterable`](#async-iterables) work with it. To derive from a shared value, copy it into a local signal:
+
+```js
+const local = signal(sharedCount.value);
+sharedCount.subscribe((value) => { local.value = value; });
+const doubled = computed(local, (n) => n * 2);
+```
 
 **Joining an already-active channel:** every new instance asks any already-broadcasting peer for its current state as soon as it's constructed (a lightweight request/response exchange over the same `BroadcastChannel`, not a separate connection). If a peer answers, the newcomer adopts that peer's current value and version before it's ever written to — so a tab opened after others have already been writing converges to the current value shortly after construction, rather than starting from its own stale `initialValue` and never catching up. If no peer answers (it's the first/only instance on the channel), it simply keeps `initialValue`. This sync happens asynchronously, on the same message channel as ordinary updates — expect a short delay (one round trip) after construction before a late joiner's `.value` reflects the current state.
 
@@ -434,12 +444,12 @@ How the adapters fit in:
 
 | Export | Description |
 |--------|-------------|
-| `signalle` | Core: `signal`, `computed`, `effect`, `createEffect`, `batch`, `untrack` |
-| `signalle/dom` | DOM bindings: `bind`, `bindAll`, `computedBind`, `bindAttribute`, `bindClass`, `bindStyle`, `bindList` |
-| `signalle/stream` | Server: `toReadableStream`, `toSSEResponse` |
-| `signalle/scope` | Isolation: `createScope` (`SignalScope`) |
-| `signalle/broadcast` | Cross-tab/worker sync: `createBroadcastSignal`, `generateWorkerCode` |
-| `signalle/iterable` | Async iterables: `toAsyncIterable`, `fromAsyncIterable` |
+| `@johnhenry/signalle` | Core: `signal`, `computed`, `effect`, `createEffect`, `batch`, `untrack` |
+| `@johnhenry/signalle/dom` | DOM bindings: `bind`, `bindAll`, `computedBind`, `bindAttribute`, `bindClass`, `bindStyle`, `bindList` |
+| `@johnhenry/signalle/stream` | Server: `toReadableStream`, `toSSEResponse` |
+| `@johnhenry/signalle/scope` | Isolation: `createScope` (`SignalScope`) |
+| `@johnhenry/signalle/broadcast` | Cross-tab/worker sync: `createBroadcastSignal`, `generateWorkerCode` |
+| `@johnhenry/signalle/iterable` | Async iterables: `toAsyncIterable`, `fromAsyncIterable` |
 
 ## Architecture
 
@@ -453,7 +463,7 @@ Signalle is built with performance and simplicity in mind. Key architectural dec
 
 ## Security model
 
-`generateWorkerCode(signalCode, name?)` (in `signalle/broadcast`) is the one
+`generateWorkerCode(signalCode, name?)` (in `@johnhenry/signalle/broadcast`) is the one
 part of signalle that is eval-adjacent. Read this before passing it
 anything you didn't write yourself.
 
@@ -519,9 +529,8 @@ anything you didn't write yourself.
 
 ## Family
 
-signalle doesn't consume or produce artifacts for any other `@johnhenry/*`
-package — it's a standalone reactive-signals library. The one
-cross-reference that exists in this README is a pointer, not a dependency:
+signalle is a standalone reactive-signals library: it depends on no other
+`@johnhenry/*` package. These are related:
 
 - **[`@johnhenry/andbox`](https://github.com/johnhenry/andbox)** — referenced
   from [Security model](#security-model) above as the tool to reach for if
@@ -533,6 +542,10 @@ cross-reference that exists in this README is a pointer, not a dependency:
   `toSSEResponse()` (`@johnhenry/signalle/stream`) for its dashboard's
   live request feed — captured requests push into a signal, and connected
   dashboards subscribe to it as a Server-Sent Events stream.
+- **[`@johnhenry/obfo`](https://github.com/johnhenry/obfo)** — reads an HTML
+  form as a nested object. `observe(form, (value) => { formValue.value = value }, { immediate: true })`
+  keeps a signal equal to the form's object as the user edits it. Neither
+  package depends on the other.
 
 ## License
 

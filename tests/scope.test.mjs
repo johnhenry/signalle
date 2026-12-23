@@ -205,3 +205,34 @@ test('global createEffect does not auto-track scope-bound signals (documents the
 
   scope.dispose();
 });
+
+test('scope.dispose(): a pending createEffect re-run does not bring the effect back', async () => {
+  const scope = createScope();
+  const a = scope.signal(0);
+  let runs = 0;
+  scope.createEffect(() => {
+    a.value;
+    runs++;
+  });
+  a.value = 1;
+  scope.dispose();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  a.value = 2;
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(runs, 1);
+});
+
+test('scope.createEffect: a nested effect does not stop the outer one tracking', async () => {
+  const scope = createScope();
+  const after = scope.signal(0);
+  let runs = 0;
+  scope.createEffect(() => {
+    runs++;
+    if (runs === 1) scope.createEffect(() => {});
+    after.value;
+  });
+  after.value = 1;
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(runs, 2);
+  scope.dispose();
+});

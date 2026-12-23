@@ -36,6 +36,18 @@ declare module '@johnhenry/signalle' {
      * @returns A function to unsubscribe
      */
     subscribe(fn: (value: T) => void): () => void;
+
+    /**
+     * Incremented each time the value changes
+     */
+    readonly version: number;
+
+    /**
+     * Removes all subscribers and computed dependents
+     */
+    dispose(): void;
+
+    [Symbol.dispose](): void;
   }
 
   /**
@@ -144,7 +156,8 @@ declare module '@johnhenry/signalle/dom' {
    * expressed as a plain type rather than `typeof defaultOptions`.
    */
   type BindOptions = {
-    property: keyof HTMLElement;
+    /** Any property name, e.g. `textContent`, `value` or `checked`. */
+    property: keyof HTMLElement | (string & {});
     events: (keyof HTMLElementEventMap)[];
     render: (value: any) => string;
     twoWay: boolean;
@@ -216,7 +229,6 @@ declare module '@johnhenry/signalle/dom' {
       classList: {
         add: (name: string) => void;
         remove: (name: string) => void;
-        has: (name: string) => boolean;
       };
     },
     className: string,
@@ -433,9 +445,7 @@ declare module '@johnhenry/signalle/broadcast' {
    * A signal that synchronizes its value across browser tabs, iframes, or
    * workers via `BroadcastChannel`.
    */
-  export class BroadcastSignal<T> {
-    constructor(initialValue: T, channelName?: string);
-
+  export interface BroadcastSignal<T> {
     /** Gets the current value of the signal. */
     get value(): T;
 

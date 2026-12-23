@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project will adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) once it reaches 1.0.0.
 
+## Unreleased
+
+### Fixed
+
+- **A stopped `createEffect` could come back**: if a re-run was already queued when the cleanup function (or `scope.dispose()`) was called, the re-run subscribed the effect again. An effect that stops itself while running now stays stopped too.
+- **A nested `createEffect` stopped the outer one tracking**: signals read after the inner effect was created were not dependencies of the outer effect. `Signal.setTracker` now returns the tracker it replaces and `Signal.clearTracker` accepts one to restore.
+- **One throwing compute or effect function stopped the others**: the rest of the propagation now completes, then the error is raised as before (an `AggregateError` if several threw). A change made while a failing async compute is in flight is no longer skipped.
+- **`toReadableStream`/`toSSEResponse` with a multi-line `transform` result**: each line now gets its own `data:` field, so clients no longer drop the lines after the first.
+- **Types**: `bind`'s `property` accepts any property name (`value`, `checked`), `bindClass` no longer asks for `classList.has`, and `Signal` declares `version`, `dispose()` and `[Symbol.dispose]`. `BroadcastSignal` is now a type only: there is no runtime export of that name.
+- `dist/broadcast.old.mjs` is no longer in the package (#21).
+
+### Changed
+
+- **`bind` and `bindAll` no longer clear the element when binding**: nothing is written until the signal is first set.
+- **Boolean properties in `bind`, `bindAll` and `computedBind`**: with the default `render`, the value is assigned as it is instead of as a string (which made `false` check a checkbox).
+
 ## 0.1.6 (2026-10-10)
 
 ### Added

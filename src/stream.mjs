@@ -40,7 +40,12 @@ export const toReadableStream = (sig, options = {}) => {
         if (event) {
           chunk += `event: ${event}\n`;
         }
-        chunk += `data: ${transform(value)}\n\n`;
+        // SSE is line-based: each line needs its own `data:` field, or a client
+        // drops everything after the first line break.
+        for (const line of `${transform(value)}`.split(/\r\n|\r|\n/)) {
+          chunk += `data: ${line}\n`;
+        }
+        chunk += "\n";
 
         try {
           controller.enqueue(textEncoder.encode(chunk));
