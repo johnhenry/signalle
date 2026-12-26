@@ -5,9 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project will adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) once it reaches 1.0.0.
 
-## Unreleased
-
-For the next minor version: the timing of `batch` changes.
+## 0.4.0 (2026-12-26)
 
 ### Changed
 
@@ -16,7 +14,7 @@ For the next minor version: the timing of `batch` changes.
 
 ### Upgrading
 
-- `^0.3.x` doesn't reach the next minor version; change the range.
+- `^0.3.x` doesn't reach `0.4.0`; change the range.
 - If a process only logs errors in an `uncaughtException` handler, errors from `createEffect` now reach `unhandledRejection` first. In a browser, listen for `unhandledrejection`, not only `error`.
 - A `batch(...)` call that is not awaited or caught now gives an unhandled rejection when a `createEffect` fails, as it already did for other effects.
 - Each awaited batch that a `createEffect` reacts to now costs a turn of the timer, a little over a millisecond: 500 of them in a row take about 0.7 s. Put writes that belong together into one batch.
