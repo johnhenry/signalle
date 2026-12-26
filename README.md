@@ -141,6 +141,28 @@ count.value = 5; // Logs: "Count: 5, Doubled: 10"
 cleanup();
 ```
 
+**Nested effects:** an effect created with `createEffect` while another one runs belongs to that one. It is stopped before the outer function runs again, and when the outer effect is stopped, so there is never more than one copy. `scope.createEffect` does the same within one scope. It does not cover:
+
+- `effect(signal, fn)` and the DOM bindings: they are plain subscriptions, so call the function that `effect` returns.
+- effects of another scope, or global effects created inside a scope's effect and the other way round: scopes are independent. Stop them yourself, or with `scope.dispose()`.
+- effects created later, for example after an `await`: they belong to nothing and run until you stop them.
+
+```javascript
+const user = signal('ada');
+const theme = signal('dark');
+
+createEffect(() => {
+  const name = user.value;
+  createEffect(() => {
+    console.log(`${name} uses ${theme.value}`);
+  });
+});
+
+user.value = 'grace';   // the effect for "ada" is stopped
+// later:
+theme.value = 'light';  // logs once: "grace uses light"
+```
+
 ### batch(fn)
 
 Batches multiple signal updates to prevent intermediate re-renders.

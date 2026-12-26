@@ -729,6 +729,15 @@ export const computed = (deps, fn) => new Computed(deps, fn);
 export const effect = (signal, fn) => signal.subscribe(fn);
 
 /**
+ * Which effect is running, so that the effects it creates belong to it. There
+ * is one of these for the global `createEffect` and one for each scope: scopes
+ * are independent, so an effect never belongs to one of another scope.
+ * @typedef {{ stops: Set<() => void>, isPending: () => boolean }} EffectOwner
+ * @typedef {{ running: EffectOwner | null, active?: Set<() => void> }} EffectContext
+ *   `active` holds the stop function of every effect until it is stopped.
+ */
+
+/**
  * Internal factory that builds an auto-tracking `createEffect`-style
  * function against a pair of set/clear tracker callbacks. This lets the
  * same dependency-tracking logic be reused both by the global
@@ -739,10 +748,22 @@ export const effect = (signal, fn) => signal.subscribe(fn);
  * other's tracker state.
  * @param {(trackFn: (signal: Signal<any>) => void) => any} setTracker - Returns the tracker it replaces
  * @param {(previous: any) => void} clearTracker - Restores that tracker
+ * @param {EffectContext} context - Shared by the effects that can own one another
  * @returns {(fn: () => void) => () => void}
  */
-export function createEffectWithTracker(setTracker, clearTracker) {
+export function createEffectWithTracker(setTracker, clearTracker, context) {
   return function (fn) {
+    // The effect whose callback creates this one, if any
+    const owner = context.running;
+    /** @type {EffectOwner} */
+    const self = {
+      // Stop functions of the effects that the last run of `fn` created
+      stops: new Set(),
+      isPending: () => pending || (owner?.isPending() ?? false),
+    };
+    const stopInner = () => {
+      for (const stopEffect of self.stops) stopEffect();
+    };
     const trackedSignals = new Set();
     let allUnsubscribes = [];
     let isRunning = false;
@@ -763,6 +784,8 @@ export function createEffectWithTracker(setTracker, clearTracker) {
       pending = true;
       setTimeout(() => {
         pending = false;
+        // The outer effect is about to run too, and stops this one
+        if (owner?.isPending()) return;
         runEffect();
       }, 0);
     };
@@ -780,8 +803,13 @@ export function createEffectWithTracker(setTracker, clearTracker) {
       // Clear previous dependencies
       trackedSignals.clear();
 
+      // Stop the effects that the previous run created: this one creates its own
+      stopInner();
+
       // Set up tracking, remembering an enclosing effect's tracker
       const previousTracker = setTracker(trackSignal);
+      const previousOwner = context.running;
+      context.running = self;
 
       try {
         // Run the effect, tracking will happen automatically
@@ -789,12 +817,16 @@ export function createEffectWithTracker(setTracker, clearTracker) {
       } finally {
         // Hand tracking back to the enclosing effect, if any
         clearTracker(previousTracker);
+        context.running = previousOwner;
 
         // Subscribe to all accessed signals (without immediate callback).
         // Use scheduleEffect so multiple dep changes coalesce into one re-run.
         // Nothing to subscribe if the effect cleaned itself up while running.
         const unsubscribes = [];
-        if (disposed) trackedSignals.clear();
+        if (disposed) {
+          trackedSignals.clear();
+          stopInner();
+        }
         trackedSignals.forEach(signal => {
           const unsubscribe = signal._addEffect(() => {
             scheduleEffect();
@@ -808,20 +840,32 @@ export function createEffectWithTracker(setTracker, clearTracker) {
       }
     };
 
-    // Start with initial synchronous run
-    runEffect();
-
-    // Return function to clean up all subscriptions
-    return () => {
+    // Cleans up all subscriptions, and the effects created inside
+    const stop = () => {
       disposed = true;
       allUnsubscribes.forEach(unsubscribe => unsubscribe());
       allUnsubscribes = [];
+      stopInner();
+      owner?.stops.delete(stop);
+      context.active?.delete(stop);
     };
+    // Before the first run, so that an effect that throws in it is stopped too
+    owner?.stops.add(stop);
+    context.active?.add(stop);
+
+    // Start with initial synchronous run
+    runEffect();
+
+    return stop;
   };
 }
 
 /**
  * Creates an effect that automatically tracks signal dependencies.
+ *
+ * An effect that `fn` creates with this function while it
+ * runs belongs to this effect: it is stopped before `fn` runs again, and
+ * when this effect is stopped.
  *
  * IMPORTANT — scope isolation: this global `createEffect` always uses the
  * module-static tracker (`Signal.setTracker`/`Signal.clearTracker`), which
@@ -836,7 +880,7 @@ export function createEffectWithTracker(setTracker, clearTracker) {
  * @param {() => void} fn
  * @returns {() => void}
  */
-export const createEffect = createEffectWithTracker(Signal.setTracker, Signal.clearTracker);
+export const createEffect = createEffectWithTracker(Signal.setTracker, Signal.clearTracker, { running: null });
 
 /**
  * Batch multiple signal updates to prevent intermediate re-renders
