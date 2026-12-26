@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project will adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) once it reaches 1.0.0.
 
-## Unreleased
+## 0.3.0 (2026-12-26)
 
 ### Changed
 
@@ -17,7 +17,15 @@ and this project will adhere to [Semantic Versioning](https://semver.org/spec/v2
 
 ### Upgrading
 
+- `^0.2.x` doesn't reach `0.3.0`; change the range.
 - If an outer effect creates an inner one only once (`if (!started) { started = true; createEffect(...) }`) and expects it to go on, create the inner effect outside of the outer one.
+- **This applies to indirect creation too.** An effect belongs to the outer one also when it is created inside something that the outer effect calls synchronously, and then ends at the next run of the outer effect. Look for effects that are created only once in:
+  - an event listener, when the effect dispatches the event;
+  - `connectedCallback`, when the effect inserts the element;
+  - the function of a `computed`, when the effect creates that `computed` or sets a signal it depends on;
+  - a subscriber of a signal that the effect sets.
+- To keep such an effect alive, create it later with `queueMicrotask(() => createEffect(...))`, or use `effect(signal, fn)`, which is never owned. If the signals it reads belong to a scope of their own, that scope's `createEffect` works too; a scope's effect does not track signals from outside the scope. `untrack()` does not help: it hides reads, not ownership.
+- If you stopped inner effects yourself before each run, you can drop that code. Calling a stop function twice is harmless.
 
 ## 0.2.0 (2026-12-26)
 

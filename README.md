@@ -147,6 +147,8 @@ cleanup();
 - effects of another scope, or global effects created inside a scope's effect and the other way round: scopes are independent. Stop them yourself, or with `scope.dispose()`.
 - effects created later, for example after an `await`: they belong to nothing and run until you stop them.
 
+It counts how the effect is created, not where the code is: an effect created in an event listener, a `connectedCallback`, the function of a `computed` or a subscriber belongs to the outer effect if that one triggers it synchronously. To keep such an effect alive, create it later (`queueMicrotask(() => createEffect(...))`) or use `effect(signal, fn)`. The `createEffect` of another scope works too, but tracks only the signals of that scope. `untrack()` does not change ownership.
+
 ```javascript
 const user = signal('ada');
 const theme = signal('dark');
