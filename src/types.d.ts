@@ -121,6 +121,9 @@ declare module '@johnhenry/signalle' {
   /**
    * Creates an effect that automatically tracks signal dependencies.
    *
+   * An effect that `fn` creates with `createEffect` while it runs is stopped
+   * before `fn` runs again, and when this effect is stopped.
+   *
    * NOT scope-isolated: this tracks dependencies through a single
    * module-static tracker shared by the whole process, so it will not
    * auto-track signals created via a `SignalScope` (`signalle/scope`), and

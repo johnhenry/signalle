@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project will adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) once it reaches 1.0.0.
 
+## Unreleased
+
+### Changed
+
+- **Effects created inside a `createEffect` are stopped before it runs again, and when it is stopped (#28).** They used to stay alive: after n runs of the outer effect there were n copies of the inner one, and each reacted to every change. `scope.createEffect` does the same within one scope; an effect of another scope is independent, as before. `effect(signal, fn)` is a plain subscription and is still yours to stop.
+
+### Fixed
+
+- A `createEffect` whose first run throws inside another effect, or in a scope, is stopped with that effect or by `scope.dispose()`. Before, nothing could stop it.
+
+### Upgrading
+
+- If an outer effect creates an inner one only once (`if (!started) { started = true; createEffect(...) }`) and expects it to go on, create the inner effect outside of the outer one.
+
 ## 0.2.0 (2026-12-26)
 
 ### Fixed

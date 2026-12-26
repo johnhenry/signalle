@@ -22,8 +22,10 @@ export class SignalScope {
   #batchDepth = 0;
   /** @type {((signal: Signal<any>) => void) | null} */
   trackSignalAccess = null;
-  /** @type {Set<Function>} */
+  /** @type {Set<() => void>} */
   #cleanups = new Set();
+  /** @type {import('./signal.mjs').EffectContext} */
+  #effectContext = { running: null, active: this.#cleanups };
 
   /**
    * Create a new signal bound to this scope.
@@ -94,14 +96,10 @@ export class SignalScope {
         this.trackSignalAccess = trackFn;
         return previous;
       },
-      (previous) => { this.trackSignalAccess = previous; }
+      (previous) => { this.trackSignalAccess = previous; },
+      this.#effectContext
     );
-    const cleanup = runTrackedEffect(fn);
-    this.#cleanups.add(cleanup);
-    return () => {
-      cleanup();
-      this.#cleanups.delete(cleanup);
-    };
+    return runTrackedEffect(fn);
   }
 
   /**
