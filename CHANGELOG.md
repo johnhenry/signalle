@@ -14,6 +14,7 @@ and this project will adhere to [Semantic Versioning](https://semver.org/spec/v2
 ### Fixed
 
 - A `createEffect` whose first run throws inside another effect, or in a scope, is stopped with that effect or by `scope.dispose()`. Before, nothing could stop it.
+- **Types**: TypeScript projects whose `lib` has no `Symbol.dispose` (for example `es2022` or `es2023`) got errors inside `types.d.ts` since 0.2.0, unless `skipLibCheck` was on. The declarations now load what they need themselves (TypeScript 5.2 or later).
 
 ### Upgrading
 
