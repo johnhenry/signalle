@@ -139,6 +139,8 @@ declare module '@johnhenry/signalle' {
   /**
    * Batches multiple signal updates to prevent intermediate re-renders
    * @param fn Function containing multiple signal updates
+   * @returns Resolves when the effects that the updates trigger have run, and
+   * rejects when a compute function or effect throws
    */
   export function batch(fn: () => void | Promise<void>): Promise<void>;
 
