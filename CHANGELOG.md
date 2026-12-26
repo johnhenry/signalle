@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project will adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) once it reaches 1.0.0.
 
+## Unreleased
+
+For the next minor version: the timing of `batch` changes.
+
+### Changed
+
+- **An error in a re-run of `createEffect` is raised like one in `effect(signal, fn)` or a computed (#31).** `await batch(...)` rejects with it, and after a plain `.value = ...` write it is an unhandled rejection. Before, `batch` resolved and the error came from a timer as an uncaught exception, which nothing around the write could catch. The same holds for `scope.createEffect` and `scope.batch`.
+- **`await batch(...)` waits for the re-runs of `createEffect`.** They are still scheduled with `setTimeout(0)`; before, the batch resolved first.
+
+### Upgrading
+
+- `^0.3.x` doesn't reach the next minor version; change the range.
+- If a process only logs errors in an `uncaughtException` handler, errors from `createEffect` now reach `unhandledRejection` first. In a browser, listen for `unhandledrejection`, not only `error`.
+- A `batch(...)` call that is not awaited or caught now gives an unhandled rejection when a `createEffect` fails, as it already did for other effects.
+- With mocked timers, `await batch(...)` does not return until the clock moves if a `createEffect` reads a changed signal. Move the clock before awaiting the batch.
+
 ## 0.3.0 (2026-12-26)
 
 ### Changed

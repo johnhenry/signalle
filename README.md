@@ -106,6 +106,8 @@ effect(fullName, (name) => console.log(name)); // logs "Jane Doe" once it settle
 
 **Errors:** a compute function or effect that throws while a change is propagating does not stop the others. The other computeds still recompute, every effect still runs, and the failed computed keeps its last value. The error is raised afterwards: `await batch(...)` rejects with it (with an `AggregateError` if several threw), and after a plain `.value = ...` write it is an unhandled rejection, so catch errors inside functions that can fail.
 
+This includes `createEffect`: `batch` waits until the effects that read a changed signal have run again. Three errors do not reach a batch: one in the first run of a `createEffect` is thrown by `createEffect` itself; one after an `await` in an async `createEffect` function is always an unhandled rejection; and one that follows from a write inside an effect belongs to that write.
+
 ### effect(signal, fn)
 
 Creates an effect that runs when a signal's value changes.

@@ -690,8 +690,10 @@ export async function runPropagationWave(rootNodes) {
     );
   }
 
+  // A Set, because a createEffect that reads several changed nodes gives the
+  // promise of its one re-run for each of them.
   const results = await Promise.allSettled(
-    Array.from(changed).flatMap((node) => node._fireEffects())
+    new Set(Array.from(changed).flatMap((node) => node._fireEffects()))
   );
   for (const result of results) {
     if (result.status === "rejected") errors.push(result.reason);
@@ -768,6 +770,8 @@ export function createEffectWithTracker(setTracker, clearTracker, context) {
     let allUnsubscribes = [];
     let isRunning = false;
     let pending = false;
+    /** @type {Promise<void> | undefined} The scheduled re-run */
+    let rerun;
     let disposed = false;
 
     // Create a tracker function that will record signal access
@@ -779,15 +783,18 @@ export function createEffectWithTracker(setTracker, clearTracker, context) {
     // from the same dependency cascade (e.g. count → doubled both firing).
     // Uses setTimeout(0) so all microtask-based notification chains settle
     // before runEffect fires, ensuring the pending flag properly deduplicates.
+    // The propagation wave waits for the promise, so that an error in the
+    // re-run is raised like one in any other effect (see `runPropagationWave`).
     const scheduleEffect = () => {
-      if (pending) return;
+      if (pending) return rerun;
       pending = true;
-      setTimeout(() => {
+      rerun = new Promise((resolve) => setTimeout(resolve, 0)).then(() => {
         pending = false;
         // The outer effect is about to run too, and stops this one
         if (owner?.isPending()) return;
         runEffect();
-      }, 0);
+      });
+      return rerun;
     };
 
     // The effect function that will run and track dependencies
@@ -828,10 +835,7 @@ export function createEffectWithTracker(setTracker, clearTracker, context) {
           stopInner();
         }
         trackedSignals.forEach(signal => {
-          const unsubscribe = signal._addEffect(() => {
-            scheduleEffect();
-          });
-          unsubscribes.push(unsubscribe);
+          unsubscribes.push(signal._addEffect(scheduleEffect));
         });
 
         // Store unsubscribe functions
