@@ -1,3 +1,4 @@
+/// <reference lib="esnext.disposable" />
 declare module '@johnhenry/signalle' {
   /**
    * A signal that holds a value and notifies subscribers when it changes
