@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project will adhere to [Semantic Versioning](https://semver.org/spec/v2.0.0.html) once it reaches 1.0.0.
 
-## Unreleased
+## 0.2.0 (2026-12-26)
 
 ### Fixed
 
@@ -20,6 +20,14 @@ and this project will adhere to [Semantic Versioning](https://semver.org/spec/v2
 
 - **`bind` and `bindAll` no longer clear the element when binding**: nothing is written until the signal is first set.
 - **Boolean properties in `bind`, `bindAll` and `computedBind`**: with the default `render`, the value is assigned as it is instead of as a string (which made `false` check a checkbox).
+
+### Upgrading
+
+- `^0.1.x` doesn't reach `0.2.0`; change the range.
+- If you relied on `bind` or `bindAll` emptying the element, set the signal to `""` after binding.
+- If you passed a `render` only to make `false` uncheck a checkbox, you can drop it. A custom `render` is still used as it is.
+- In TypeScript, replace `new BroadcastSignal(...)` with `broadcast(...)`: the class was declared, but never exported at runtime.
+- `import "@johnhenry/signalle/dist/broadcast.old.mjs"` never resolved through the package's `exports`; only a direct file path or CDN URL to it stops working.
 
 ## 0.1.6 (2026-10-10)
 
