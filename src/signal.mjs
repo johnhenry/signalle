@@ -217,7 +217,7 @@ export class Signal {
       return;
     }
 
-    await runPropagationWave([this]);
+    await runPropagationWave([this], true);
   }
 
   /**
@@ -601,6 +601,13 @@ export function runBatched(fn, leave) {
 }
 
 /**
+ * The scheduled re-runs of `createEffect`, and whether a plain write has raised
+ * the error of each. All writes before a re-run wait for the same promise.
+ * @type {WeakMap<Promise<void>, boolean>}
+ */
+const reruns = new WeakMap();
+
+/**
  * Run one coordinated propagation wave triggered by `rootNodes` -- Signals
  * and/or Computeds whose value has just changed (either because an
  * explicit `batch()` just flushed, or because a single non-batched write
@@ -642,9 +649,12 @@ export function runBatched(fn, leave) {
  * scope.mjs can drive its own flush through the exact same algorithm
  * instead of duplicating it.
  * @param {(Signal<any>|Computed<any>)[]} rootNodes
+ * @param {boolean} [plain] The wave of a write outside of a batch, which nobody
+ * can await. Of all such waves only the first raises the error of a re-run
+ * that they share; otherwise n writes would give n unhandled rejections.
  * @returns {Promise<void>}
  */
-export async function runPropagationWave(rootNodes) {
+export async function runPropagationWave(rootNodes, plain = false) {
   /** @type {Set<Computed<any>>} */
   const dirty = new Set();
   /** @type {Set<Signal<any>|Computed<any>>} */
@@ -692,12 +702,16 @@ export async function runPropagationWave(rootNodes) {
 
   // A Set, because a createEffect that reads several changed nodes gives the
   // promise of its one re-run for each of them.
-  const results = await Promise.allSettled(
-    new Set(Array.from(changed).flatMap((node) => node._fireEffects()))
-  );
-  for (const result of results) {
-    if (result.status === "rejected") errors.push(result.reason);
-  }
+  const runs = [...new Set(Array.from(changed).flatMap((node) => node._fireEffects()))];
+  const results = await Promise.allSettled(runs);
+  results.forEach((result, i) => {
+    if (result.status !== "rejected") return;
+    if (plain && reruns.has(runs[i])) {
+      if (reruns.get(runs[i])) return;
+      reruns.set(runs[i], true);
+    }
+    errors.push(result.reason);
+  });
   if (errors.length === 1) throw errors[0];
   if (errors.length) {
     throw new AggregateError(errors, "signalle: several computed or effect functions threw");
@@ -794,6 +808,7 @@ export function createEffectWithTracker(setTracker, clearTracker, context) {
         if (owner?.isPending()) return;
         runEffect();
       });
+      reruns.set(rerun, false);
       return rerun;
     };
 

@@ -49,22 +49,63 @@ test('an effect that reads several changed signals reports its one error once', 
   await assert.rejects(batch(() => { a.value = 1; b.value = 1; }), { name: 'Error', message: 'boom' });
 });
 
-test('after a plain write the error is an unhandled rejection, as for effect()', async () => {
+/** The unhandled rejections while `fn` and what it schedules run. */
+async function unhandled(fn) {
   const previous = process.listeners('unhandledRejection');
   process.removeAllListeners('unhandledRejection');
   const errors = [];
-  const record = (error) => errors.push(error.message);
+  const record = (error) => errors.push(error);
   process.on('unhandledRejection', record);
   try {
-    const s = signal(0);
-    createEffect(() => { if (s.value) throw new Error('boom'); });
-    s.value = 1;
+    await fn();
     await settle();
   } finally {
     process.off('unhandledRejection', record);
     for (const listener of previous) process.on('unhandledRejection', listener);
   }
-  assert.deepEqual(errors, ['boom']);
+  return errors;
+}
+
+test('after a plain write the error is an unhandled rejection, as for effect()', async () => {
+  const errors = await unhandled(() => {
+    const s = signal(0);
+    createEffect(() => { if (s.value) throw new Error('boom'); });
+    s.value = 1;
+  });
+  assert.deepEqual(errors.map((e) => e.message), ['boom']);
+});
+
+test('many plain writes before one failed re-run give one unhandled rejection', async () => {
+  const one = await unhandled(() => {
+    const s = signal(0);
+    createEffect(() => { if (s.value) throw new Error('boom'); });
+    for (let i = 1; i <= 100; i++) s.value = i;
+  });
+  assert.deepEqual(one.map((e) => e.message), ['boom']);
+
+  const two = await unhandled(() => {
+    const s = signal(0);
+    createEffect(() => { if (s.value) throw new Error('a'); });
+    createEffect(() => { if (s.value) throw new Error('b'); });
+    for (let i = 1; i <= 100; i++) s.value = i;
+  });
+  assert.equal(two.length, 1);
+  assert.deepEqual(two[0].errors.map((e) => e.message).sort(), ['a', 'b']);
+});
+
+test('each failed re-run is raised, also with the same error object, and a batch still rejects', async () => {
+  const error = new Error('boom');
+  const s = signal(0);
+  const errors = await unhandled(async () => {
+    createEffect(() => { if (s.value) throw error; });
+    s.value = 1;
+    await settle();
+    s.value = 2;
+    await settle();
+    s.value = 3;
+    await assert.rejects(batch(() => { s.value = 4; }), error);
+  });
+  assert.deepEqual(errors, [error, error, error]);
 });
 
 test('an effect stopped before its re-run does not hold up or fail the batch', async () => {
